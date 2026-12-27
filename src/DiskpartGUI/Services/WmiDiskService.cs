@@ -19,7 +19,7 @@ public sealed class WmiDiskService : IDiskService
     public Task<LogicalDiskInfo?> GetLogicalDiskAsync(int diskIndex, int partitionIndex, CancellationToken ct = default)
         => Task.Run(() => QueryLogicalDisk(diskIndex, partitionIndex), ct);
 
-    private sealed record StorageDisk(bool IsSystemDisk, long SizeBytes);
+    private sealed record StorageDisk(bool IsSystemDisk, long SizeBytes, bool IsUninitialized);
 
     private sealed record StoragePartition(int Number, long Offset, long Size, string? GptType, int? MbrType);
 
@@ -48,7 +48,8 @@ public sealed class WmiDiskService : IDiskService
                     MediaType: disk["MediaType"]?.ToString() ?? "Unknown",
                     Status: disk["Status"]?.ToString() ?? "Unknown",
                     InterfaceType: disk["InterfaceType"]?.ToString() ?? "Unknown",
-                    IsSystemDisk: storage?.IsSystemDisk ?? false
+                    IsSystemDisk: storage?.IsSystemDisk ?? false,
+                    IsUninitialized: storage?.IsUninitialized ?? false
                 ));
             }
         }
@@ -56,7 +57,7 @@ public sealed class WmiDiskService : IDiskService
     }
 
     /// <summary>
-    /// Exact size and boot/system flags per disk number from <c>MSFT_Disk</c>. Empty if the
+    /// Exact size, boot/system flags and partition style per disk number from <c>MSFT_Disk</c>. Empty if the
     /// Storage namespace is unavailable; <c>DiskItemViewModel.IsSystemDisk</c> also checks for
     /// the system drive letter as a fallback.
     /// </summary>
@@ -67,7 +68,7 @@ public sealed class WmiDiskService : IDiskService
         {
             using var searcher = new ManagementObjectSearcher(
                 StorageScope,
-                "SELECT Number, Size, IsBoot, IsSystem FROM MSFT_Disk");
+                "SELECT Number, Size, IsBoot, IsSystem, PartitionStyle FROM MSFT_Disk");
 
             foreach (ManagementObject disk in searcher.Get())
             {
@@ -76,7 +77,9 @@ public sealed class WmiDiskService : IDiskService
                     if (disk["Number"] is null) continue;
                     disks[Convert.ToInt32(disk["Number"])] = new StorageDisk(
                         IsSystemDisk: disk["IsBoot"] is true || disk["IsSystem"] is true,
-                        SizeBytes: disk["Size"] is not null ? Convert.ToInt64(disk["Size"]) : 0L);
+                        SizeBytes: disk["Size"] is not null ? Convert.ToInt64(disk["Size"]) : 0L,
+                        // 0 = no partition table, 1 = MBR, 2 = GPT
+                        IsUninitialized: disk["PartitionStyle"] is not null && Convert.ToInt32(disk["PartitionStyle"]) == 0);
                 }
             }
         }

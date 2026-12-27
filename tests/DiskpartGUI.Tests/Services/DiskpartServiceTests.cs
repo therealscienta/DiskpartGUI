@@ -32,9 +32,36 @@ public sealed class DiskpartServiceTests
         mockBuilder.Verify(b => b.SelectDisk(0), Times.Once);
     }
 
+    [Fact]
+    public void BuildAddPartitionScript_UninitializedDisk_ConvertsToGptBeforeCreating()
+    {
+        var svc = new DiskpartService(() => new DiskpartScriptBuilder());
+
+        var script = svc.BuildAddPartitionScript(3, null, null, "Data", "NTFS", initializeGpt: true);
+
+        var lines = script.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Equal(
+            new[] { "select disk 3", "convert gpt", "create partition primary", "format fs=ntfs label=\"Data\" quick", "assign" },
+            lines);
+    }
+
+    [Fact]
+    public void BuildAddPartitionScript_InitializedDisk_DoesNotConvert()
+    {
+        var svc = new DiskpartService(() => new DiskpartScriptBuilder());
+
+        var script = svc.BuildAddPartitionScript(0, 2048, 1024, null, "NTFS", initializeGpt: false);
+
+        Assert.DoesNotContain("convert", script);
+        Assert.Contains("create partition primary size=2048 offset=1024", script);
+    }
+
     [Theory]
     [InlineData("DiskPart has encountered an error: The media is write protected.")]
     [InlineData("There is not enough usable space for this operation.")]
+    [InlineData("No usable free extent could be found.  It may be that there is insufficient\r\nfree space to create a partition at the specified size and offset.")]
+    [InlineData("The specified disk is not convertible.")]
+    [InlineData("The disk you specified is not MBR formatted.\r\nPlease select an empty MBR disk to convert.")]
     [InlineData("The arguments specified are not valid.")]
     [InlineData("Access is denied.")]
     [InlineData("Virtual Disk Service error:\r\nThe volume is in use.")]

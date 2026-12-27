@@ -179,7 +179,13 @@ public sealed class MainViewModel : ViewModelBase
         // A partition must fit in one contiguous region, so offer the largest one (not the sum
         // of all free space) and tell diskpart exactly where it starts.
         var region = SelectedDisk.LargestFreeRegion;
-        var availableMb = region is null ? 0 : region.SizeBytes / DiskAlignment.MiB;
+        var isEmpty = SelectedDisk.Partitions.Count == 0;
+
+        // After "Wipe Disk" (or on a new disk) there is no partition table yet. Create a GPT
+        // first, which also takes room for a Microsoft Reserved partition.
+        var initializeGpt = isEmpty && SelectedDisk.Disk.IsUninitialized;
+        var reservedBytes = initializeGpt ? DiskAlignment.MicrosoftReservedBytes : 0;
+        var availableMb = region is null ? 0 : (region.SizeBytes - reservedBytes) / DiskAlignment.MiB;
         if (region is null || availableMb <= 0)
         {
             _dialogService.ShowError("No Space Available", "There is no unallocated space on this disk.");
@@ -187,21 +193,23 @@ public sealed class MainViewModel : ViewModelBase
         }
 
         var diskNumber = SelectedDisk.DiskNumber;
-        var vm = new AddPartitionViewModel(availableMb);
+        var vm = new AddPartitionViewModel(availableMb, initializeGpt);
         var result = _dialogService.ShowAddPartitionDialog(vm);
         if (result != true) return;
 
         // At the maximum, omit size= so diskpart fills the region exactly instead of failing
         // on a few KB of rounding.
         long? sizeMb = vm.SizeMb >= availableMb ? null : vm.SizeMb;
-        long offsetKb = region.StartOffsetBytes / 1024;
+        // On an empty disk there is only one region, so let diskpart choose the start: a fixed
+        // offset could collide with the Microsoft Reserved partition created by "convert gpt".
+        long? offsetKb = isEmpty ? null : region.StartOffsetBytes / 1024;
 
         string errorMsg;
         using (BeginBusy())
         {
             StatusMessage = $"Adding partition to disk {diskNumber}...";
             var diskResult = await _partitionService.AddPartitionAsync(
-                diskNumber, sizeMb, offsetKb, vm.Label, vm.FileSystem, ct);
+                diskNumber, sizeMb, offsetKb, vm.Label, vm.FileSystem, initializeGpt, ct);
 
             if (diskResult.Success)
             {
@@ -210,6 +218,11 @@ public sealed class MainViewModel : ViewModelBase
                 return;
             }
             errorMsg = ExtractDiskpartError(diskResult.Output);
+
+            // An earlier step may have succeeded (disk initialized, partition created but not
+            // formatted), so show the real state. A refresh error must not hide diskpart's.
+            try { await RefreshAsync(ct); }
+            catch (Exception) { /* the diskpart error below matters more */ }
         }
 
         StatusMessage = "Failed to add partition.";

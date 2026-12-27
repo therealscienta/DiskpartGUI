@@ -75,6 +75,9 @@ It is cylinders × heads × sectors, up to ~8 MB short of the real size; partiti
 ### Reserved areas and alignment live in `DiskAlignment`
 The first MiB (MBR / GPT header) and the last 132 KiB (backup GPT) are never free space, and new partition / move destinations are MiB-aligned. `DiskItemViewModel.BuildDisplayItems`, Add Partition (`LargestFreeRegion`), Extend and `GetFreeSpaceRegions` all use it — don't compute free space by hand.
 
+### Add Partition on an uninitialized disk
+After `clean`, or on a new disk, there is no partition table (`DiskInfo.IsUninitialized`, from `MSFT_Disk.PartitionStyle` = 0). Add Partition then runs `convert gpt` before `create partition`. That also creates a 16 MB Microsoft Reserved partition, so the size offered is reduced by it. On any empty disk no `offset=` is passed; diskpart picks the start. Never run `convert gpt` when the style is unknown or the disk has partitions.
+
 ### WPF projects don't get `System.IO` as an implicit using
 WPF removes it (it clashes with `System.Windows.Shapes.Path`). Add `using System.IO;` where you need `IOException`, `File`, etc.
 

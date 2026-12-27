@@ -17,6 +17,12 @@ public static class DiskAlignment
     /// <summary>Room for the backup GPT at the end of the disk (33 sectors, 132 KiB on 4Kn disks).</summary>
     public const long TrailingReserveBytes = 33 * 4096;
 
+    /// <summary>
+    /// Size of the Microsoft Reserved partition that <c>convert gpt</c> creates on an
+    /// uninitialized disk.
+    /// </summary>
+    public const long MicrosoftReservedBytes = 16 * MiB;
+
     public static long AlignUp(long value, long alignment = MiB)
         => (value + alignment - 1) / alignment * alignment;
 

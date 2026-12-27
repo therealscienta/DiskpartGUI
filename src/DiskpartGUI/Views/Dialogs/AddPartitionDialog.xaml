@@ -62,6 +62,10 @@
                       Background="#1A1A2E" Foreground="#ECF0F1"
                       BorderBrush="#34495E" Padding="8,6"/>
 
+            <TextBlock Text="{Binding InitializeNote}" Foreground="#95A5A6" FontSize="12"
+                       TextWrapping="Wrap" Margin="0,12,0,0"
+                       Visibility="{Binding InitializeNote, Converter={StaticResource BoolToVis}}"/>
+
             <TextBlock Text="{Binding ValidationMessage}" Foreground="#E74C3C" FontSize="12"
                        TextWrapping="Wrap" Margin="0,8,0,0"
                        Visibility="{Binding ValidationMessage, Converter={StaticResource BoolToVis}}"/>
