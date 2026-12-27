@@ -260,13 +260,13 @@ public sealed class MainViewModelTests
         dialogSvc.Setup(d => d.ShowAddPartitionDialog(It.IsAny<AddPartitionViewModel>()))
                  .Callback<AddPartitionViewModel>(a => a.SizeMb = a.AvailableSpaceMb)
                  .Returns(true);
-        partSvc.Setup(s => s.AddPartitionAsync(It.IsAny<int>(), It.IsAny<long?>(), It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        partSvc.Setup(s => s.AddPartitionAsync(It.IsAny<int>(), It.IsAny<long?>(), It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                .ReturnsAsync(new DiskpartResult(true, "DiskPart successfully assigned the drive letter or mount point.", null));
         await vm.RefreshAsync();
 
         await vm.AddPartitionCommand.ExecuteAsync(null);
 
-        partSvc.Verify(s => s.AddPartitionAsync(0, null, 101 * 1024, "New Volume", "NTFS", It.IsAny<CancellationToken>()), Times.Once);
+        partSvc.Verify(s => s.AddPartitionAsync(0, null, 101 * 1024, "New Volume", "NTFS", false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -276,13 +276,58 @@ public sealed class MainViewModelTests
         dialogSvc.Setup(d => d.ShowAddPartitionDialog(It.IsAny<AddPartitionViewModel>()))
                  .Callback<AddPartitionViewModel>(a => a.SizeMb = 2048)
                  .Returns(true);
-        partSvc.Setup(s => s.AddPartitionAsync(It.IsAny<int>(), It.IsAny<long?>(), It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        partSvc.Setup(s => s.AddPartitionAsync(It.IsAny<int>(), It.IsAny<long?>(), It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                .ReturnsAsync(new DiskpartResult(true, string.Empty, null));
         await vm.RefreshAsync();
 
         await vm.AddPartitionCommand.ExecuteAsync(null);
 
-        partSvc.Verify(s => s.AddPartitionAsync(0, 2048, 101 * 1024, It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        partSvc.Verify(s => s.AddPartitionAsync(0, 2048, 101 * 1024, It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AddPartition_EmptyDisk_OmitsOffsetAndInitializesOnlyWhenNeeded(bool uninitialized)
+    {
+        var (vm, _, partSvc, dialogSvc) = CreateSut([SampleDisk with { IsUninitialized = uninitialized }], []);
+        AddPartitionViewModel? shown = null;
+        dialogSvc.Setup(d => d.ShowAddPartitionDialog(It.IsAny<AddPartitionViewModel>()))
+                 .Callback<AddPartitionViewModel>(a => { shown = a; a.SizeMb = 2048; })
+                 .Returns(true);
+        partSvc.Setup(s => s.AddPartitionAsync(It.IsAny<int>(), It.IsAny<long?>(), It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+               .ReturnsAsync(new DiskpartResult(true, string.Empty, null));
+        await vm.RefreshAsync();
+        var regionMb = vm.SelectedDisk!.LargestFreeRegion!.SizeBytes / MiB;
+
+        await vm.AddPartitionCommand.ExecuteAsync(null);
+
+        partSvc.Verify(s => s.AddPartitionAsync(0, 2048, null, "New Volume", "NTFS", uninitialized, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal(uninitialized ? regionMb - 16 : regionMb, shown!.AvailableSpaceMb);
+        Assert.Equal(uninitialized, shown.InitializeNote is not null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddPartition_Failure_RefreshesAndShowsDiskpartError(bool refreshFails)
+    {
+        var (vm, diskSvc, partSvc, dialogSvc) = CreateSut();
+        dialogSvc.Setup(d => d.ShowAddPartitionDialog(It.IsAny<AddPartitionViewModel>())).Returns(true);
+        partSvc.Setup(s => s.AddPartitionAsync(It.IsAny<int>(), It.IsAny<long?>(), It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+               .ReturnsAsync(new DiskpartResult(false, "Access is denied.", null));
+        await vm.RefreshAsync();
+        diskSvc.Invocations.Clear();
+        if (refreshFails)
+            diskSvc.Setup(s => s.GetDisksAsync(It.IsAny<CancellationToken>()))
+                   .ThrowsAsync(new InvalidOperationException("WMI failed"));
+
+        await vm.AddPartitionCommand.ExecuteAsync(null);
+
+        diskSvc.Verify(s => s.GetDisksAsync(It.IsAny<CancellationToken>()), Times.Once);
+        dialogSvc.Verify(d => d.ShowError("Add Partition Failed", "Access is denied."), Times.Once);
+        Assert.Equal("Failed to add partition.", vm.StatusMessage);
+        Assert.False(vm.IsBusy);
     }
 
     // ── Resize: Extend gating ────────────────────────────────────────────────

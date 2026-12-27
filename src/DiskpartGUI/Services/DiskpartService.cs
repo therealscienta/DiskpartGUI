@@ -12,6 +12,9 @@ public sealed class DiskpartService : IPartitionService
         "DiskPart has encountered an error",
         "There is not enough usable space",
         "There is not enough usable free space",   // extend with no adjacent free space
+        "No usable free extent could be found",    // create partition: no room at that size/offset
+        "The specified disk is not convertible",
+        "The disk you specified is not MBR formatted", // convert gpt on a disk that is already GPT
         "The arguments specified are not valid",
         "Access is denied",
         "Virtual Disk Service error",
@@ -31,15 +34,23 @@ public sealed class DiskpartService : IPartitionService
     }
 
     public Task<DiskpartResult> AddPartitionAsync(
-        int diskNumber, long? sizeMb, long? offsetKb, string? label, string filesystemType, CancellationToken ct = default)
+        int diskNumber, long? sizeMb, long? offsetKb, string? label, string filesystemType,
+        bool initializeGpt = false, CancellationToken ct = default)
+        => ExecuteScriptAsync(
+            BuildAddPartitionScript(diskNumber, sizeMb, offsetKb, label, filesystemType, initializeGpt), ct);
+
+    internal string BuildAddPartitionScript(
+        int diskNumber, long? sizeMb, long? offsetKb, string? label, string filesystemType, bool initializeGpt)
     {
-        var builder = _builderFactory()
-            .SelectDisk(diskNumber)
+        var builder = _builderFactory().SelectDisk(diskNumber);
+        if (initializeGpt)
+            builder = builder.ConvertGpt();
+
+        return builder
             .CreatePartitionPrimary(sizeMb, offsetKb)
             .FormatPartition(filesystemType, label ?? "New Volume", quick: true)
-            .AssignLetter();
-
-        return ExecuteScriptAsync(builder.Build(), ct);
+            .AssignLetter()
+            .Build();
     }
 
     public Task<DiskpartResult> DeletePartitionAsync(

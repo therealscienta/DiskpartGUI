@@ -13,5 +13,6 @@ public interface IScriptBuilder
     IScriptBuilder ExtendSize(long? sizeMb = null);
     IScriptBuilder Rescan();
     IScriptBuilder Clean();
+    IScriptBuilder ConvertGpt();
     string Build();
 }

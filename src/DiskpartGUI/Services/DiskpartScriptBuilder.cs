@@ -81,5 +81,12 @@ public sealed class DiskpartScriptBuilder : IScriptBuilder
         return this;
     }
 
+    /// <summary>Writes an empty GPT to the selected disk. diskpart refuses unless the disk is empty.</summary>
+    public IScriptBuilder ConvertGpt()
+    {
+        _sb.AppendLine("convert gpt");
+        return this;
+    }
+
     public string Build() => _sb.ToString();
 }

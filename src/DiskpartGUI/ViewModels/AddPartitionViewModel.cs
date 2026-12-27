@@ -97,8 +97,14 @@ public sealed class AddPartitionViewModel : ViewModelBase
         ? $"FAT32 volumes can be at most {MaxFat32SizeMb:N0} MB (32 GB). Use exFAT or NTFS, or reduce the size."
         : LabelProblem;
 
-    public AddPartitionViewModel(long availableSpaceMb)
+    /// <summary>Shown when adding the partition also initializes the disk; otherwise null.</summary>
+    public string? InitializeNote { get; }
+
+    public AddPartitionViewModel(long availableSpaceMb, bool initializesDisk = false)
     {
+        InitializeNote = initializesDisk
+            ? "This disk is not initialized. It will be initialized as GPT first."
+            : null;
         AvailableSpaceMb = availableSpaceMb;
         _sizeMb = Math.Min(1024, availableSpaceMb); // default to 1 GB or max available
     }

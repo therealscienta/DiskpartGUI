@@ -6,12 +6,17 @@ public interface IPartitionService
 {
     /// <param name="sizeMb">Size in MB; null fills the free region that starts at <paramref name="offsetKb"/>.</param>
     /// <param name="offsetKb">Start offset in KB; null lets diskpart choose.</param>
+    /// <param name="initializeGpt">
+    /// Initialize the disk as GPT first. Only for a disk without a partition table; leave
+    /// <paramref name="offsetKb"/> null then, because this also creates a Microsoft Reserved partition.
+    /// </param>
     Task<DiskpartResult> AddPartitionAsync(
         int diskNumber,
         long? sizeMb,
         long? offsetKb,
         string? label,
         string filesystemType,
+        bool initializeGpt = false,
         CancellationToken ct = default);
 
     Task<DiskpartResult> DeletePartitionAsync(
